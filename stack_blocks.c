@@ -52,6 +52,11 @@ byte tower_col[2][MAX_LAYERS];
 byte tower_w[2][MAX_LAYERS];
 byte tower_n[2];
 
+byte move_col[2];
+sbyte move_dir[2];
+byte move_timer;
+#define MOVE_DELAY 6
+
 
 
 byte upper[MAX_LAYERS];
@@ -109,6 +114,7 @@ void slab_front(byte col, byte w) {
 void make_row(byte row) {
   byte player, layer, col;
   byte i;
+  byte w;
   
   for (i = 0; i < 32; i++) {
     upper[i] = BG;
@@ -116,21 +122,47 @@ void make_row(byte row) {
   }
 
   for (player = 0; player < 2; player++) {      // looping for player 0 or 1
-    for (layer = 0; layer < tower_n[player]; layer++) {         // looping from the bottom
-      col = player * 16 + tower_col[player][layer];     // move col for player 1 
+    for (layer = 0; layer <= tower_n[player]; layer++) {         // looping from the bottom
+      if (layer == tower_n[player]) {
+        col = player * 16 + move_col[player];     // move col for player 1 
+        w = tower_w[player][layer - 1];
+      } else {
+        col = player * 16 + tower_col[player][layer];     // move col for player 1 
+        w = tower_w[player][layer];
+      }
+      
 
       if (BASE_ROW_LOCATION - layer == row + 1) {
-        slab_top(col, tower_w[player][layer]);
+        slab_top(col, w);
       }
 
       if (BASE_ROW_LOCATION - layer == row) {
-        slab_front(col, tower_w[player][layer]);
+        slab_front(col, w);
       }
     }
   }
   for (col = 0; col < 32; col++) {
         row_tiles[col] = 0x80 + upper[col] * 4 + lower[col];
       }
+}
+
+void move_slab(byte player) {
+  byte w = tower_w[player][tower_n[player] - 1];
+  if (move_dir[player] == 1 && move_col[player] + w >= 15) {
+    move_dir[player] = -1;
+  }
+  if (move_dir[player] == -1 && move_col[player] == 0) {
+    move_dir[player] = 1;
+  }
+  move_col[player] += move_dir[player];
+}
+
+void redraw_slab(byte player) {
+  byte front_row = BASE_ROW_LOCATION - tower_n[player];
+  make_row(front_row - 1);
+  vrambuf_put(NTADR_A(player * 16, front_row - 1), (char*)row_tiles + player * 16, 16);
+  make_row(front_row);                                  
+  vrambuf_put(NTADR_A(player * 16, front_row), (char*)row_tiles + player * 16, 16);
 }
 
 // setup PPU and tables
@@ -153,6 +185,11 @@ void main(void)
   tower_col[1][1] = 3; tower_w[1][1] = 8;
   tower_col[1][2] = 4; tower_w[1][2] = 7;
   tower_n[1] = 3;
+
+  move_col[0] = 0;
+  move_dir[0] = 1;
+  move_col[1] = 8;
+  move_dir[1] = -1;
   
   setup_graphics();
   // draw message  
@@ -170,7 +207,18 @@ void main(void)
   }
   
   ppu_on_all();
+  vrambuf_clear();
+  set_vram_update(updbuf);
   // infinite loop
   while(1) {
+    move_timer++;
+    if (move_timer == MOVE_DELAY) {
+      move_timer = 0;
+      move_slab(0);
+      move_slab(1);
+      redraw_slab(0);
+      redraw_slab(1);
+    }
+    vrambuf_flush();
   }
 }
