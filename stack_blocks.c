@@ -1,0 +1,176 @@
+
+#include <stdlib.h>
+#include <string.h>
+
+#include <stdlib.h>
+#include <string.h>
+
+// include NESLIB header
+#include "neslib.h"
+
+// include CC65 NES Header (PPU)
+#include <nes.h>
+
+// link the pattern table into CHR ROM
+//#link "chr_generic.s"
+
+// BCD arithmetic support
+#include "bcd.h"
+//#link "bcd.c"
+
+// VRAM update buffer
+#include "vrambuf.h"
+//#link "vrambuf.c"
+
+
+#define TILE_BG_BG 0x80
+#define TILE_BG_TOP 0x81
+#define TILE_BG_MID 0x82 
+#define TILE_BG_DARK 0x83
+#define TILE_TOP_BG 0x84
+#define TILE_TOP_TOP 0x85
+#define TILE_TOP_MID 0x86
+#define TILE_TOP_DARK 0x87
+#define TILE_MID_BG 0x88
+#define TILE_MID_TOP 0x89
+#define TILE_MID_MID 0x8A
+#define TILE_MID_DARK 0x8B
+#define TILE_DARK_BG 0x8C
+#define TILE_DARK_TOP 0x8D
+#define TILE_DARK_MID 0x8E
+#define TILE_DARK_DARK 0x8F
+
+#define BG 0
+#define TOP 1
+#define MID 2
+#define DARK 3
+
+#define BASE_ROW_LOCATION 20
+#define MAX_LAYERS 32
+
+byte tower_col[2][MAX_LAYERS];
+byte tower_w[2][MAX_LAYERS];
+byte tower_n[2];
+
+
+
+byte upper[MAX_LAYERS];
+byte lower[MAX_LAYERS];
+byte row_tiles[MAX_LAYERS];
+
+/*{pal:"nes",layout:"nes"}*/
+const char PALETTE[32] = { 
+  0x03,			// screen color
+
+  0x37,0x27,0x16,0x00,	// background palette 0
+  0x3C,0x2C,0x1C,0x00,	// background palette 1
+  0x00,0x10,0x20,0x00,	// background palette 2
+  0x06,0x16,0x26,0x00,   // background palette 3
+
+  0x16,0x35,0x24,0x00,	// sprite palette 0
+  0x00,0x37,0x25,0x00,	// sprite palette 1
+  0x0D,0x2D,0x3A,0x00,	// sprite palette 2
+  0x0D,0x27,0x2A	// sprite palette 3
+};
+
+// copied and edited from attributes.c in 8bitworkshop's Attributes tutorial
+// attribute table in PRG ROM
+const char ATTRIBUTE_TABLE[0x40] = {
+  0x00, 0x00, 0x00, 0x00, 0x55, 0x55, 0x55, 0x55, // rows 0-3
+  0x00, 0x00, 0x00, 0x00, 0x55, 0x55, 0x55, 0x55, // rows 4-7
+  0x00, 0x00, 0x00, 0x00, 0x55, 0x55, 0x55, 0x55, // rows 8-11
+  0x00, 0x00, 0x00, 0x00, 0x55, 0x55, 0x55, 0x55, // rows 12-15
+  0x00, 0x00, 0x00, 0x00, 0x55, 0x55, 0x55, 0x55, // rows 16-19
+  0x00, 0x00, 0x00, 0x00, 0x55, 0x55, 0x55, 0x55, // rows 20-23
+  0x00, 0x00, 0x00, 0x00, 0x55, 0x55, 0x55, 0x55, // rows 24-27
+  0x00, 0x00, 0x00, 0x00, 0x55, 0x55, 0x55, 0x55  // rows 28-29
+};
+
+void slab_top(byte col, byte w) {
+  byte i;
+  lower[col] = TOP;     // first slant
+  for (i = 1; i < w; i++) {     // full color tiles
+    upper[col + i] = TOP;
+    lower[col + i] = TOP;
+  }
+  upper[col + w] = TOP;         // end slant
+  lower[col + w] = DARK;
+}
+
+void slab_front(byte col, byte w) {
+  byte i;
+  for (i = 0; i < w; i++) {     // full color tiles
+    upper[col + i] = MID;
+    lower[col + i] = MID;
+  }
+  upper[col+w] = DARK;  // end slant 
+}
+
+void make_row(byte row) {
+  byte player, layer, col;
+  byte i;
+  
+  for (i = 0; i < 32; i++) {
+    upper[i] = BG;
+    lower[i] = BG;
+  }
+
+  for (player = 0; player < 2; player++) {      // looping for player 0 or 1
+    for (layer = 0; layer < tower_n[player]; layer++) {         // looping from the bottom
+      col = player * 16 + tower_col[player][layer];     // move col for player 1 
+
+      if (BASE_ROW_LOCATION - layer == row + 1) {
+        slab_top(col, tower_w[player][layer]);
+      }
+
+      if (BASE_ROW_LOCATION - layer == row) {
+        slab_front(col, tower_w[player][layer]);
+      }
+    }
+  }
+  for (col = 0; col < 32; col++) {
+        row_tiles[col] = 0x80 + upper[col] * 4 + lower[col];
+      }
+}
+
+// setup PPU and tables
+void setup_graphics() {
+  // clear sprites
+  oam_clear();
+  // set palette colors
+  pal_all(PALETTE);
+}
+
+void main(void)
+{
+  byte row;
+
+  tower_col[0][0] = 4; tower_w[0][0] = 8;
+  tower_col[0][1] = 5; tower_w[0][1] = 7;
+  tower_col[0][2] = 5; tower_w[0][2] = 6;
+  tower_n[0] = 3;
+  tower_col[1][0] = 3; tower_w[1][0] = 8;
+  tower_col[1][1] = 3; tower_w[1][1] = 8;
+  tower_col[1][2] = 4; tower_w[1][2] = 7;
+  tower_n[1] = 3;
+  
+  setup_graphics();
+  // draw message  
+  vram_adr(NAMETABLE_A);
+  vram_fill(TILE_BG_BG, 32*30);
+
+  vram_write(ATTRIBUTE_TABLE, sizeof(ATTRIBUTE_TABLE));
+  vram_adr(NTADR_A(1, 1));  vram_write("P1", 2);
+  vram_adr(NTADR_A(17, 1)); vram_write("P2", 2);
+
+  for (row = 4; row < 30; row++) {
+    make_row(row);
+    vram_adr(NTADR_A(0, row));
+    vram_write(row_tiles, 32);
+  }
+  
+  ppu_on_all();
+  // infinite loop
+  while(1) {
+  }
+}
