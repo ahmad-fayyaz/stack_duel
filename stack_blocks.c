@@ -45,7 +45,7 @@
 #define MID 2
 #define DARK 3
 
-#define BASE_ROW_LOCATION 20
+#define BASE_ROW_LOCATION 26
 #define MAX_LAYERS 32
 
 byte tower_col[2][MAX_LAYERS];
@@ -57,6 +57,8 @@ sbyte move_dir[2];
 byte move_timer;
 #define MOVE_DELAY 6
 
+byte winner;
+byte score[2];
 
 
 byte upper[MAX_LAYERS];
@@ -165,6 +167,48 @@ void redraw_slab(byte player) {
   vrambuf_put(NTADR_A(player * 16, front_row), (char*)row_tiles + player * 16, 16);
 }
 
+void redraw_rows(byte player, byte top, byte bottom) {
+  byte row; 
+  for (row = top; row <= bottom; row++) {
+    make_row(row);
+    vrambuf_put(NTADR_A(player * 16, row), (char*)row_tiles + player * 16, 16);
+  }
+}
+
+void drop_slab(byte player) {
+  byte top = tower_n[player] - 1;
+  byte w = tower_w[player][top];
+  byte front_row = BASE_ROW_LOCATION - tower_n[player];
+
+  byte left, right;
+
+  left = move_col[player];
+  if (tower_col[player][top] > left) {
+    left = tower_col[player][top];
+    
+  }
+  right = move_col[player] + w; 
+
+  if (tower_col[player][top] + w < right) {
+    right = tower_col[player][top] + w;
+  }
+
+  if (right <= left) {
+    winner = 2 - player;
+    return;
+  }
+
+  tower_col[player][tower_n[player]] = left;
+  tower_w[player][tower_n[player]] = right - left;
+  tower_n[player]++;
+
+  move_col[player] = 0;
+  move_dir[player] = 1;
+
+  redraw_rows(player, front_row - 2, front_row);
+  vrambuf_flush();
+}
+
 // setup PPU and tables
 void setup_graphics() {
   // clear sprites
@@ -211,6 +255,10 @@ void main(void)
   set_vram_update(updbuf);
   // infinite loop
   while(1) {
+
+    if (pad_trigger(0) & PAD_A) drop_slab(0);  // P1: Space in 8bitworkshop
+    if (pad_trigger(1) & PAD_A) drop_slab(1);  // P2: T in 8bitworkshop
+    
     move_timer++;
     if (move_timer == MOVE_DELAY) {
       move_timer = 0;
