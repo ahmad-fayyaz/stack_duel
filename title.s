@@ -3,7 +3,7 @@
 
 ;;{pal:"nes",layout:"nes"};;
 _title_pal:
- .byte $03,$37,$27,$16,$03,$3C,$2C,$1C
+ .byte $0F,$3C,$1A,$09,$03,$33,$24,$14
  .byte $03,$00,$10,$20,$03,$06,$16,$26
 ;;
 ;;{w:32,h:30,bpp:8,comp:"rletag",map:"nesnt"};;

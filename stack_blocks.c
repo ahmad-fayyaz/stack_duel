@@ -25,6 +25,8 @@
 
 extern const byte title_pal[16]; 
 extern const byte title_rle[];
+extern const byte game_bg[1024];
+//#link "game_bg.s"
 
 #define TILE_BG_BG 0x80
 #define TILE_BG_TOP 0x81
@@ -86,10 +88,10 @@ byte row_tiles[MAX_LAYERS];
 
 /*{pal:"nes",layout:"nes"}*/
 const char PALETTE[32] = { 
-  0x03,			// screen color
+  0x0F,			// screen color
 
-  0x37,0x27,0x16,0x00,	// background palette 0
-  0x3C,0x2C,0x1C,0x00,	// background palette 1
+  0x29,0x19,0x08,0x00,	// background palette 0
+  0x33,0x24,0x14,0x00,	// background palette 1
   0x00,0x10,0x20,0x00,	// background palette 2
   0x06,0x16,0x26,0x00,   // background palette 3
 
@@ -117,6 +119,8 @@ void fade_in() {
   for (vb=0; vb<=4; vb++) {
     // set virtual bright value
     pal_bright(vb);
+
+//#link "game_bg.s"
     // wait for 4/60 sec
     ppu_wait_frame();
     ppu_wait_frame();
@@ -197,8 +201,12 @@ void make_row(byte row) {
     }
   }
   for (col = 0; col < 32; col++) {
-        row_tiles[col] = 0x80 + upper[col] * 4 + lower[col];
-      }
+    if (upper[col] == BG && lower[col] == BG) {
+      row_tiles[col] = game_bg[row*32 + col];
+    } else {
+      row_tiles[col] = 0x80 + upper[col] * 4 + lower[col];
+    }
+  }
 }
 
 void move_slab(byte player) {
@@ -298,8 +306,7 @@ void draw_screen(void) {
   byte row;
   ppu_off();
   vram_adr(NAMETABLE_A);
-  vram_fill(TILE_BG_BG, 32*30);
-  vram_write(ATTRIBUTE_TABLE, sizeof(ATTRIBUTE_TABLE));
+  vram_write(game_bg, 1024);
   vram_adr(NTADR_A(1, 1));  vram_write("P1 00", 5);
   vram_adr(NTADR_A(17, 1)); vram_write("P2 00", 5);
   for (row = 4; row < 30; row++) {
