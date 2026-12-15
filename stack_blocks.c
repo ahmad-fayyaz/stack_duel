@@ -56,8 +56,11 @@ byte tower_n[2];
 
 byte move_col[2];
 sbyte move_dir[2];
-byte move_timer;
-#define MOVE_DELAY 6
+byte move_timer[2];
+byte move_delay[2];
+#define MIN_DELAY 3
+#define MAX_DELAY 6
+#define WIN_SCORE 20
 
 byte winner;
 byte score[2];
@@ -184,6 +187,16 @@ void show_score(byte player) {
   vrambuf_put(NTADR_A(player * 16 + 4, 1), digits, 2);
 }
 
+
+unsigned char rand_range(unsigned char min, unsigned char max) {
+    return (rand8() % (max - min + 1)) + min;
+}
+
+void random_speed(byte player) {
+  move_delay[player] = rand_range(MIN_DELAY, MAX_DELAY);
+}
+
+
 void drop_slab(byte player) {
   byte top = tower_n[player] - 1;
   byte w = tower_w[player][top];
@@ -215,6 +228,7 @@ void drop_slab(byte player) {
 
   move_col[player] = 0;
   move_dir[player] = 1;
+  random_speed(player);
 
   redraw_rows(player, front_row - 2, front_row);
   vrambuf_flush();
@@ -234,8 +248,8 @@ void draw_screen(void) {
   vram_adr(NAMETABLE_A);
   vram_fill(TILE_BG_BG, 32*30);
   vram_write(ATTRIBUTE_TABLE, sizeof(ATTRIBUTE_TABLE));
-  vram_adr(NTADR_A(1, 1));  vram_write("P1", 2);
-  vram_adr(NTADR_A(17, 1)); vram_write("P2", 2);
+  vram_adr(NTADR_A(1, 1));  vram_write("P1 00", 5);
+  vram_adr(NTADR_A(17, 1)); vram_write("P2 00", 5);
   for (row = 4; row < 30; row++) {
     make_row(row);
     vram_adr(NTADR_A(0, row));
@@ -253,6 +267,8 @@ void new_game(void) {
     move_col[player] = 0;       // first moving slab starts at the left
     move_dir[player] = 1;
     score[player] = 0;
+    move_timer[player] = 0;
+    random_speed(player);
   }
   winner = 0;
   vrambuf_clear();      // throw away anything still queued
@@ -264,6 +280,7 @@ void main(void)
   byte pressed0;
   byte pressed1;
   byte message_shown = 0;
+  byte player;
   
   setup_graphics();
   vrambuf_clear();
@@ -291,16 +308,20 @@ void main(void)
     } else {
       if (pressed0 & PAD_A) drop_slab(0);   // P1: Space in 8bitworkshop
       if (pressed1 & PAD_A) drop_slab(1);   // P2: T in 8bitworkshop
+
+      for (player = 0; player < 2; player++) {
+      move_timer[player]++;
+      if (move_timer[player] >= move_delay[player]) {
+        move_timer[player] = 0;
+        move_slab(player);
+        redraw_slab(player);
+      }
+    }
     }
     
-    move_timer++;
-    if (move_timer == MOVE_DELAY) {
-      move_timer = 0;
-      move_slab(0);
-      move_slab(1);
-      redraw_slab(0);
-      redraw_slab(1);
-    }
+
+    
+    
     vrambuf_flush();
   }
 }
