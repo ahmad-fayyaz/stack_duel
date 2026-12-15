@@ -40,6 +40,8 @@
 #define TILE_DARK_MID 0x8E
 #define TILE_DARK_DARK 0x8F
 
+#define TILE_0 0x30
+
 #define BG 0
 #define TOP 1
 #define MID 2
@@ -175,6 +177,13 @@ void redraw_rows(byte player, byte top, byte bottom) {
   }
 }
 
+void show_score(byte player) {
+  char digits[2];
+  digits[0] = TILE_0 + score[player] / 10;
+  digits[1] = TILE_0 + score[player] % 10;
+  vrambuf_put(NTADR_A(player * 16 + 4, 1), digits, 2);
+}
+
 void drop_slab(byte player) {
   byte top = tower_n[player] - 1;
   byte w = tower_w[player][top];
@@ -201,6 +210,8 @@ void drop_slab(byte player) {
   tower_col[player][tower_n[player]] = left;
   tower_w[player][tower_n[player]] = right - left;
   tower_n[player]++;
+  score[player]++;
+  show_score(player);
 
   move_col[player] = 0;
   move_dir[player] = 1;
@@ -217,47 +228,70 @@ void setup_graphics() {
   pal_all(PALETTE);
 }
 
-void main(void)
-{
+void draw_screen(void) {
   byte row;
-
-  tower_col[0][0] = 4; tower_w[0][0] = 8;
-  tower_col[0][1] = 5; tower_w[0][1] = 7;
-  tower_col[0][2] = 5; tower_w[0][2] = 6;
-  tower_n[0] = 3;
-  tower_col[1][0] = 3; tower_w[1][0] = 8;
-  tower_col[1][1] = 3; tower_w[1][1] = 8;
-  tower_col[1][2] = 4; tower_w[1][2] = 7;
-  tower_n[1] = 3;
-
-  move_col[0] = 0;
-  move_dir[0] = 1;
-  move_col[1] = 8;
-  move_dir[1] = -1;
-  
-  setup_graphics();
-  // draw message  
+  ppu_off();
   vram_adr(NAMETABLE_A);
   vram_fill(TILE_BG_BG, 32*30);
-
   vram_write(ATTRIBUTE_TABLE, sizeof(ATTRIBUTE_TABLE));
   vram_adr(NTADR_A(1, 1));  vram_write("P1", 2);
   vram_adr(NTADR_A(17, 1)); vram_write("P2", 2);
-
   for (row = 4; row < 30; row++) {
     make_row(row);
     vram_adr(NTADR_A(0, row));
     vram_write(row_tiles, 32);
   }
-  
   ppu_on_all();
+}
+
+void new_game(void) {
+  byte player;
+  for (player = 0; player < 2; player++) {
+    tower_col[player][0] = 4;   // base slab: column 4, 8 wide
+    tower_w[player][0] = 8;
+    tower_n[player] = 1;
+    move_col[player] = 0;       // first moving slab starts at the left
+    move_dir[player] = 1;
+    score[player] = 0;
+  }
+  winner = 0;
+  vrambuf_clear();      // throw away anything still queued
+  draw_screen();
+}
+
+void main(void)
+{
+  byte pressed0;
+  byte pressed1;
+  byte message_shown = 0;
+  
+  setup_graphics();
   vrambuf_clear();
   set_vram_update(updbuf);
+  new_game();
   // infinite loop
   while(1) {
+    pressed0 = pad_trigger(0);
+    pressed1 = pad_trigger(1);
 
-    if (pad_trigger(0) & PAD_A) drop_slab(0);  // P1: Space in 8bitworkshop
-    if (pad_trigger(1) & PAD_A) drop_slab(1);  // P2: T in 8bitworkshop
+    if (winner) {
+      if (!message_shown) {
+        if (winner == 1) {
+          vrambuf_put(NTADR_A(9, 6), "PLAYER 1 WINS", 13);
+        } else {
+          vrambuf_put(NTADR_A(9, 6), "PLAYER 2 WINS", 13);
+        }
+        vrambuf_put(NTADR_A(10, 10), "PRESS START", 11);
+        message_shown = 1;
+      }
+      if ((pressed0 | pressed1) & PAD_START) {
+        message_shown = 0;
+        new_game();
+      }
+    } else {
+      if (pressed0 & PAD_A) drop_slab(0);   // P1: Space in 8bitworkshop
+      if (pressed1 & PAD_A) drop_slab(1);   // P2: T in 8bitworkshop
+    }
     
     move_timer++;
     if (move_timer == MOVE_DELAY) {
