@@ -1,4 +1,5 @@
 
+//#link "title.s"
 #include <stdlib.h>
 #include <string.h>
 
@@ -22,6 +23,8 @@
 #include "vrambuf.h"
 //#link "vrambuf.c"
 
+extern const byte title_pal[16]; 
+extern const byte title_rle[];
 
 #define TILE_BG_BG 0x80
 #define TILE_BG_TOP 0x81
@@ -42,6 +45,15 @@
 
 #define TILE_0 0x30
 
+#define STATE_TITLE 0
+#define STATE_PLAYING 1
+#define STATE_PAUSED 2
+#define STATE_OVER 3
+
+#define MIN_DELAY 3
+#define MAX_DELAY 6
+#define WIN_SCORE 20
+
 #define BG 0
 #define TOP 1
 #define MID 2
@@ -49,6 +61,10 @@
 
 #define BASE_ROW_LOCATION 26
 #define MAX_LAYERS 32
+
+
+//#link "title.s"
+byte game_state;
 
 byte tower_col[2][MAX_LAYERS];
 byte tower_w[2][MAX_LAYERS];
@@ -58,9 +74,7 @@ byte move_col[2];
 sbyte move_dir[2];
 byte move_timer[2];
 byte move_delay[2];
-#define MIN_DELAY 3
-#define MAX_DELAY 6
-#define WIN_SCORE 20
+
 
 byte winner;
 byte score[2];
@@ -97,6 +111,40 @@ const char ATTRIBUTE_TABLE[0x40] = {
   0x00, 0x00, 0x00, 0x00, 0x55, 0x55, 0x55, 0x55, // rows 24-27
   0x00, 0x00, 0x00, 0x00, 0x55, 0x55, 0x55, 0x55  // rows 28-29
 };
+
+void fade_in() {
+  byte vb;
+  for (vb=0; vb<=4; vb++) {
+    // set virtual bright value
+    pal_bright(vb);
+    // wait for 4/60 sec
+    ppu_wait_frame();
+    ppu_wait_frame();
+    ppu_wait_frame();
+    ppu_wait_frame();
+  }
+}
+
+void show_title_screen(const byte* pal, const byte* rle) {
+  // disable rendering
+  ppu_off();
+  // set palette, virtual bright to 0 (total black)
+  pal_bg(pal);
+  pal_bright(0);
+  // unpack nametable into the VRAM
+  vram_adr(0x2000);
+  vram_unrle(rle);
+  // enable rendering
+  ppu_on_all();
+  // fade in from black
+  fade_in();
+}
+
+void enter_title(void) {
+  vrambuf_clear();
+  show_title_screen(title_pal, title_rle);
+  game_state = STATE_TITLE;
+}
 
 void slab_top(byte col, byte w) {
   byte i;
@@ -226,6 +274,10 @@ void drop_slab(byte player) {
   score[player]++;
   show_score(player);
 
+  if (score[player] == WIN_SCORE) {
+    winner = player + 1;
+  }
+
   move_col[player] = 0;
   move_dir[player] = 1;
   random_speed(player);
@@ -275,51 +327,88 @@ void new_game(void) {
   draw_screen();
 }
 
+void enter_playing(void) {
+  new_game();
+  game_state = STATE_PLAYING;
+}
+
+void enter_over(void) {
+  if (winner == 1) {
+    vrambuf_put(NTADR_A(9, 6), "PLAYER 1 WINS", 13);
+  } else {
+    vrambuf_put(NTADR_A(9, 6), "PLAYER 2 WINS", 13);
+  }
+  vrambuf_put(NTADR_A(10, 10), "PRESS START", 11);
+  game_state = STATE_OVER;
+}
+
+void update_title(byte pressed) {
+  if (pressed & PAD_START) {
+    enter_playing();
+  }
+}
+
+void update_playing(byte pressed0, byte pressed1) {
+  byte player;
+  if ((pressed0 | pressed1) & PAD_START) {      // pause
+    vrambuf_put(NTADR_A(13, 2), "PAUSED", 6);
+    game_state = STATE_PAUSED;
+    return;
+  }
+  if (pressed0 & PAD_A) drop_slab(0); 
+  if (pressed1 & PAD_A) drop_slab(1); 
+
+  if (winner) {
+    enter_over();
+    return;
+  }
+
+  for (player = 0; player < 2; player++) {
+    move_timer[player]++;
+    if (move_timer[player] >= move_delay[player]) {
+      move_timer[player] = 0;
+      move_slab(player);
+      redraw_slab(player);
+    }
+  }
+}
+
+void update_paused(byte pressed) {
+  if (pressed & PAD_START) {
+    vrambuf_put(NTADR_A(13, 2), "      ", 6);   // erase "PAUSED"
+    game_state = STATE_PLAYING;
+  }
+}
+
+void update_over(byte pressed) {
+  if (pressed & PAD_START) {
+    enter_title();
+  }
+}
+
 void main(void)
 {
   byte pressed0;
   byte pressed1;
-  byte message_shown = 0;
-  byte player;
   
   setup_graphics();
   vrambuf_clear();
   set_vram_update(updbuf);
-  new_game();
+  enter_title();
   // infinite loop
   while(1) {
     pressed0 = pad_trigger(0);
     pressed1 = pad_trigger(1);
 
-    if (winner) {
-      if (!message_shown) {
-        if (winner == 1) {
-          vrambuf_put(NTADR_A(9, 6), "PLAYER 1 WINS", 13);
-        } else {
-          vrambuf_put(NTADR_A(9, 6), "PLAYER 2 WINS", 13);
-        }
-        vrambuf_put(NTADR_A(10, 10), "PRESS START", 11);
-        message_shown = 1;
-      }
-      if ((pressed0 | pressed1) & PAD_START) {
-        message_shown = 0;
-        new_game();
-      }
-    } else {
-      if (pressed0 & PAD_A) drop_slab(0);   // P1: Space in 8bitworkshop
-      if (pressed1 & PAD_A) drop_slab(1);   // P2: T in 8bitworkshop
-
-      for (player = 0; player < 2; player++) {
-      move_timer[player]++;
-      if (move_timer[player] >= move_delay[player]) {
-        move_timer[player] = 0;
-        move_slab(player);
-        redraw_slab(player);
-      }
+    if (game_state == STATE_TITLE) {
+      update_title(pressed0 | pressed1);
+    } else if (game_state == STATE_PLAYING) {
+      update_playing(pressed0, pressed1);
+    } else if (game_state == STATE_PAUSED) {
+      update_paused(pressed0 | pressed1);
+    } else if (game_state == STATE_OVER) {
+      update_over(pressed0 | pressed1);
     }
-    }
-    
-
     
     
     vrambuf_flush();
