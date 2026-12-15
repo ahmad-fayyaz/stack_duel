@@ -23,6 +23,9 @@
 #include "vrambuf.h"
 //#link "vrambuf.c"
 
+#include "apu.h"
+//#link "apu.c"
+
 extern const byte title_pal[16]; 
 extern const byte title_rle[];
 extern const byte game_bg[1024];
@@ -129,6 +132,8 @@ void fade_in() {
   }
 }
 
+
+// copied from title screen tutorial in 8bitworkshop
 void show_title_screen(const byte* pal, const byte* rle) {
   // disable rendering
   ppu_off();
